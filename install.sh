@@ -12,19 +12,74 @@ if [ "$1" == "--help" ] || [ "$1" == "-h" ];then
     exit
 fi
 source functions.sh
+
+# CalcHEP predates gcc >= 14, which turns the constructs it uses into errors.
+# -Wno-<warning> is not enough for those permerrors, they also need
+# -fpermissive/-Wno-error=<warning>, which older compilers do not know about
+CHEPFLAGS_TRY="-fcommon -fpermissive
+-Wno-implicit-function-declaration -Wno-implicit-int -Wno-int-conversion
+-Wno-incompatible-pointer-types -Wno-return-mismatch
+-Wno-error=implicit-function-declaration -Wno-error=implicit-int
+-Wno-error=int-conversion -Wno-error=incompatible-pointer-types
+-Wno-error=return-mismatch -Wno-error=declaration-missing-parameter-type"
+CHEPFLAGS=""
+function detect_c_flags {
+    local cc=${CC:-gcc} probe flag
+    probe=$(mktemp "${TMPDIR:-/tmp}/chepflags.XXXXXX.c") || return 1
+    echo 'int main(void){return 0;}' > "$probe"
+    for flag in $CHEPFLAGS_TRY; do
+	if $cc $flag -o /dev/null "$probe" 2>&1 | grep -qE 'error|not for C'; then
+	    continue
+	fi
+	CHEPFLAGS="$CHEPFLAGS $flag"
+    done
+    rm -f "$probe"
+    CHEPFLAGS=${CHEPFLAGS# }
+    echo "Using compatibility flags: $CHEPFLAGS"
+}
+function relax_c_flags {
+    for f in calchep/FlagsForMake calchep/FlagsForSh \
+	     micromegas/CalcHEP_src/FlagsForMake micromegas/CalcHEP_src/FlagsForSh; do
+	[ -f "$f" ] || continue
+	if [ ! "$(grep -- '-fcommon' $f)" ];then
+	    sed -i -r 's/^(CFLAGS *= *"?[^"]*)("?)$/\1 '"$CHEPFLAGS"'\2/' "$f"
+	    echo "Added $CHEPFLAGS to $f"
+	fi
+	# The same gcc versions fail CalcHEP's C-Fortran link test, which leaves
+	# lFort and FC empty and breaks linking against gfortran
+	if [ "${f##*/}" == FlagsForMake ];then
+	    sed -i -r 's/^(lFort *= *)$/\1-lgfortran/; s/^(FC *= *)$/\1gfortran/' "$f"
+	else
+	    sed -i -r 's/^(lFort *= *)("")?$/\1"-lgfortran"/; s/^(FC *= *)("")?$/\1"gfortran"/' "$f"
+	fi
+    done
+}
+
+# getFlags writes the flags files; patching them before the first make keeps
+# the relaxed flags in place while the compiler tests are run
+function prepare_flags {
+    detect_c_flags
+    for d in calchep micromegas/CalcHEP_src; do
+	if [ -d "$d" ];then
+	    (cd "$d" && ./getFlags)
+	fi
+    done
+    relax_c_flags
+}
+
 CHECK=True
-if [ $CHECK == True ];then  
+if [ $CHECK == True ];then
     cd SPHENO
     if [ "$(grep -E '\#\s*F90\s*=\s*gfortran' Makefile)" ];then
 	sed -i 's/\# F90 = gfortran/F90 = gfortran/' Makefile
 	sed -ri 's/^F90 = ifort/\# F90 = ifort/' Makefile
     fi    
 
-    cd ../calchep
-    make
+    cd ..
+    prepare_flags
+    cd calchep
     make
     cd ../micromegas
-    make
     make
     cd ..
 fi
@@ -54,9 +109,9 @@ if [ "$1" == '--butler' ];then
 
     printf "===============================================================================\n"
     printf "\nWaiting for 180s (Use ./CalcRGEs.sh directly)\nSkip RGEs compilation? (y/n)"
-    read -6 180 yn
+    read -t 180 yn
     if [ "$yn" != y ];then
-	./CalRGEs.sh
+	./CalcRGEs.sh
     fi
 
     

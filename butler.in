@@ -16,7 +16,8 @@ include_spheno=True
 include_whizard=True
 include_madgraph=True
 
-MATH=@MATH@
+MATH=${MATH:-@MATH@}
+test -x "$MATH" || MATH=$(command -v math || command -v MathKernel || command -v wolfram)
 
 separator="==============================================================================="
 
