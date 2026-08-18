@@ -18,11 +18,30 @@ CHEPFLAGS="-fcommon -Wno-implicit-function-declaration -Wno-implicit-int -Wno-in
 function relax_c_flags {
     for f in calchep/FlagsForMake calchep/FlagsForSh \
 	     micromegas/CalcHEP_src/FlagsForMake micromegas/CalcHEP_src/FlagsForSh; do
-	if [ -f "$f" ] && [ ! "$(grep -- '-fcommon' $f)" ];then
+	[ -f "$f" ] || continue
+	if [ ! "$(grep -- '-fcommon' $f)" ];then
 	    sed -i -r 's/^(CFLAGS *= *"?[^"]*)("?)$/\1 '"$CHEPFLAGS"'\2/' "$f"
 	    echo "Added $CHEPFLAGS to $f"
 	fi
+	# The same gcc versions fail CalcHEP's C-Fortran link test, which leaves
+	# lFort and FC empty and breaks linking against gfortran
+	if [ "${f##*/}" == FlagsForMake ];then
+	    sed -i -r 's/^(lFort *= *)$/\1-lgfortran/; s/^(FC *= *)$/\1gfortran/' "$f"
+	else
+	    sed -i -r 's/^(lFort *= *)("")?$/\1"-lgfortran"/; s/^(FC *= *)("")?$/\1"gfortran"/' "$f"
+	fi
     done
+}
+
+# getFlags writes the flags files; patching them before the first make keeps
+# the relaxed flags in place while the compiler tests are run
+function prepare_flags {
+    for d in calchep micromegas/CalcHEP_src; do
+	if [ -d "$d" ];then
+	    (cd "$d" && ./getFlags)
+	fi
+    done
+    relax_c_flags
 }
 
 CHECK=True
@@ -33,18 +52,11 @@ if [ $CHECK == True ];then
 	sed -ri 's/^F90 = ifort/\# F90 = ifort/' Makefile
     fi    
 
-    cd ../calchep
-    make
     cd ..
-    # the flags files are created by the first make
-    relax_c_flags
+    prepare_flags
     cd calchep
     make
     cd ../micromegas
-    make
-    cd ..
-    relax_c_flags
-    cd micromegas
     make
     cd ..
 fi
