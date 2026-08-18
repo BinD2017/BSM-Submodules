@@ -17,7 +17,8 @@ include_whizard=True
 include_madgraph=True
 micromegas_version="_MOv5"
 
-MATH=/usr/local/bin/math
+MATH=${MATH:-/usr/local/bin/math}
+test -x "$MATH" || MATH=$(command -v math || command -v MathKernel || command -v wolfram)
 
 separator="==============================================================================="
 

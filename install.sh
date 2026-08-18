@@ -86,9 +86,9 @@ if [ "$1" == '--butler' ];then
 
     printf "===============================================================================\n"
     printf "\nWaiting for 180s (Use ./CalcRGEs.sh directly)\nSkip RGEs compilation? (y/n)"
-    read -6 180 yn
+    read -t 180 yn
     if [ "$yn" != y ];then
-	./CalRGEs.sh
+	./CalcRGEs.sh
     fi
 
     
