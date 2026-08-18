@@ -61,6 +61,25 @@ See [README_deploy_mybinder.md](./README_deploy_mybinder.md): To deploy a mybind
 
 Updating submodules
 ------------------------------------------------------------------------
+The full procedure below is automated in `update_tools.sh` for SARAH, SSP,
+SPheno, CalcHEP, micrOMEGAs and MadGraph:
+```bash
+./update_tools.sh --check                 # installed, pinned and upstream versions
+./update_tools.sh                         # update all the tools to the pinned versions
+./update_tools.sh sarah=4.15.5 spheno     # specific version, or pinned version of one tool
+./update_tools.sh --latest --tag --push   # latest upstream release, tagged and pushed
+```
+It downloads the official tarball into `tarballs/`, replaces the content of the
+submodule, and creates the commit (and optionally the tag) `vN.N.N` inside it.
+Use `--dry-run` to see what would be done and `--no-commit` to only update the
+files. Afterwards, recompile with `./install.sh` and register the new submodule
+commits in this repository with `git commit -am 'Updated Submodules tags'`.
+
+`SARAH_update.sh N.NN.N` uses it to update SARAH and additionally tests the new
+version with the `SSDM` model, and `update-dirs.sh [N.N.N]` refreshes the
+toolbox infrastructure (`configure`, `butler`, `Makefile`, ...) from an official
+SARAH toolbox release.
+
 External dependences are tried as git submodules. Each submodule, SBM, is update as follow
 ```
 rm -rf SBM/*

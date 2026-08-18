@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
+# Update the SARAH submodule with ./update_tools.sh and test the new version
+# with the SSDM model. Use ./update_tools.sh to update any other tool.
 # It is assumed that you are in a parent directory with
-# SARAH ans SPheno GitHub repo
-# and the tarball for the requested version
+# SARAH and SPheno GitHub repos
 if [ "$1" ];then
     v=$1
-    chkv=$( echo $v | grep -E "[0-9]+\." )
+    chkv=$( echo $v | grep -E "^[0-9]+(\.[0-9]+)+$" )
     if [ ! "$chkv" ];then
 	echo ERROR! Wrong version format
 	exit
     fi
 else
-    echo "USAGE: $0 N.NN.N # e.g: 4.14.3"
+    echo "USAGE: $0 N.NN.N # e.g: 4.15.5"
     exit
 fi
 SARAH=SARAH
-tarball=SARAH-$v.tar.gz
 SPheno=SPheno
 MODEL=SSDM
 pdgchk=6666635
@@ -25,19 +25,9 @@ if [ ! -d "$SARAH" ];then
     echo "First clone SARAH GitHub repo"
     exit
 fi
-if [ ! -f "$tarball" ];then
-    echo "First download $tarball"
-fi
 
-
-tar -zxvf "$tarball" -C "$SARAH" --strip-components=1
-
-cd "$SARAH"
-find . -type d -empty -not -path "./.git/*" -exec touch {}/.gitkeep \;
-git add .
-git commit -am "v$v"
+./update_tools.sh sarah=$v || exit
 echo "CREATED COMMIT v$v. See 'git log' for details inside $SARAH"
-cd ..
 if [ ! -d "$SPheno" ];then
     echo "Clone SPheno GitHub repo to test SM"
     exit
