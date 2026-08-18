@@ -12,8 +12,21 @@ if [ "$1" == "--help" ] || [ "$1" == "-h" ];then
     exit
 fi
 source functions.sh
+
+# CalcHEP predates gcc >= 14, which rejects by default the constructs it uses
+CHEPFLAGS="-fcommon -Wno-implicit-function-declaration -Wno-implicit-int -Wno-int-conversion -Wno-incompatible-pointer-types"
+function relax_c_flags {
+    for f in calchep/FlagsForMake calchep/FlagsForSh \
+	     micromegas/CalcHEP_src/FlagsForMake micromegas/CalcHEP_src/FlagsForSh; do
+	if [ -f "$f" ] && [ ! "$(grep -- '-fcommon' $f)" ];then
+	    sed -i -r 's/^(CFLAGS *= *"?[^"]*)("?)$/\1 '"$CHEPFLAGS"'\2/' "$f"
+	    echo "Added $CHEPFLAGS to $f"
+	fi
+    done
+}
+
 CHECK=True
-if [ $CHECK == True ];then  
+if [ $CHECK == True ];then
     cd SPHENO
     if [ "$(grep -E '\#\s*F90\s*=\s*gfortran' Makefile)" ];then
 	sed -i 's/\# F90 = gfortran/F90 = gfortran/' Makefile
@@ -22,9 +35,16 @@ if [ $CHECK == True ];then
 
     cd ../calchep
     make
+    cd ..
+    # the flags files are created by the first make
+    relax_c_flags
+    cd calchep
     make
     cd ../micromegas
     make
+    cd ..
+    relax_c_flags
+    cd micromegas
     make
     cd ..
 fi
