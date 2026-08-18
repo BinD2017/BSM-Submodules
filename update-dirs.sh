@@ -13,10 +13,17 @@ url=https://sarah.hepforge.org/downloads/$tarball
 
 mkdir -p tarballs
 cd tarballs || exit 1
-if [ ! -s "$tarball" ];then
+if [ ! -s "$tarball" ] || ! tar -tzf "$tarball" > /dev/null 2>&1;then
+    rm -f "$tarball"
     wget -q "$url" || { echo "ERROR! Download of $url failed"; exit 1; }
+    # hepforge answers a missing tarball with an HTML error page
+    if ! tar -tzf "$tarball" > /dev/null 2>&1;then
+	rm -f "$tarball"
+	echo "ERROR! $url is not a valid tarball. Wrong version?"
+	exit 1
+    fi
 fi
-tar -zxf "$tarball"
+tar -zxf "$tarball" || exit 1
 rsync -avxz toolbox-$tv/ ../../
 cd toolbox-$tv || exit 1
 ./configure --disable-whizard --disable-higgsbounds --disable-higgssignals

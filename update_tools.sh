@@ -107,9 +107,9 @@ function latest_version {
                   done
             ;;
         madgraph)
-            curl -sL --max-time 60 'https://api.github.com/repos/mg5amcnlo/mg5amcnlo/tags?per_page=100' \
-                | grep -oE '"name": "v[0-9]+(\.[0-9]+)+"' \
-                | sed -e 's/.*"v//' -e 's/"$//' | sort -V | tail -n1
+            git ls-remote --tags https://github.com/mg5amcnlo/mg5amcnlo.git 2>/dev/null \
+                | grep -oE 'refs/tags/v[0-9]+(\.[0-9]+)+$' \
+                | sed -e 's|.*/v||' | sort -V | tail -n1
             ;;
     esac
 }
@@ -125,20 +125,23 @@ function installed_version {
 
 function download {
     local url=$1 path=$2
-    if [ -s "$path" ]; then
+    # Some servers answer a missing tarball with an HTML error page and a 200
+    # code, so the downloaded file is always checked to be a valid tarball
+    if [ -s "$path" ] && tar -tzf "$path" > /dev/null 2>&1; then
         echo "Using already downloaded $path"
         return 0
     fi
+    rm -f "$path"
     mkdir -p "$(dirname "$path")"
     echo "Downloading $url"
     if command -v wget > /dev/null; then
         wget -q -O "$path" "$url"
     else
-        curl -sSL -o "$path" "$url"
+        curl -sSfL -o "$path" "$url"
     fi
-    if [ $? -ne 0 ] || [ ! -s "$path" ]; then
+    if [ $? -ne 0 ] || [ ! -s "$path" ] || ! tar -tzf "$path" > /dev/null 2>&1; then
         rm -f "$path"
-        echo "ERROR! Download of $url failed" >&2
+        echo "ERROR! Download of $url failed: not a valid tarball" >&2
         return 1
     fi
 }
@@ -150,24 +153,37 @@ function update_tool {
     url=$(tarball_url "$tool" "$version")
     path=$TARBALLS/$(tarball_name "$tool" "$version")
 
-    if [ ! -d "$dir" ]; then
-        echo "ERROR! $dir not found. Run: git submodule update --init --recursive" >&2
-        return 1
-    fi
-
     echo "==============================================================================="
     echo "$tool: $(installed_version "$dir") -> v$version"
+    # Without the submodule git metadata the commit would go to this repository
+    local initialized=True
+    if [ ! -d "$dir" ] || [ "$(installed_version "$dir")" == not-initialized ]; then
+        initialized=False
+        echo "ERROR! $dir is not an initialized submodule." >&2
+        echo "Run: git submodule update --init $dir" >&2
+    fi
+
     if [ "$DRY_RUN" == True ]; then
         echo "would download $url"
         echo "would replace the content of $dir and commit 'v$version'"
         return 0
     fi
+    [ "$initialized" == True ] || return 1
 
     download "$url" "$path" || return 1
 
+    # Unpack first, so that a broken tarball does not destroy the submodule
+    local tmp
+    tmp=$(mktemp -d "${TMPDIR:-/tmp}/${tool}.XXXXXX") || return 1
+    if ! tar -zxf "$path" -C "$tmp" --strip-components=1; then
+        rm -rf "$tmp"
+        echo "ERROR! Extraction of $path failed" >&2
+        return 1
+    fi
     # Replace the content of the submodule, keeping its git metadata
     find "$dir" -mindepth 1 -maxdepth 1 -not -name '.git' -exec rm -rf {} +
-    tar -zxf "$path" -C "$dir" --strip-components=1 || return 1
+    find "$tmp" -mindepth 1 -maxdepth 1 -exec mv {} "$dir" \; || return 1
+    rm -rf "$tmp"
     # git does not track empty directories, expected by some of the tools
     find "$dir" -type d -empty -not -path "$dir/.git/*" -exec touch {}/.gitkeep \;
 
@@ -239,12 +255,13 @@ for item in ${requested:-$TOOLS_ORDER}; do
 done
 
 if [ "$CHECK" == True ]; then
-    printf "%-12s %-14s %-14s %s\n" TOOL INSTALLED PINNED LATEST
+    printf "%-12s %-16s %-10s %s\n" TOOL INSTALLED PINNED LATEST
     for tool in $TOOLS_ORDER; do
         [ -n "${WANTED[$tool]+x}" ] || continue
-        printf "%-12s %-14s %-14s %s\n" "$tool" \
+        latest=$(latest_version "$tool")
+        printf "%-12s %-16s %-10s %s\n" "$tool" \
             "$(installed_version "${TOOL_DIR[$tool]}")" \
-            "v${TOOL_VERSION[$tool]}" "v$(latest_version "$tool")"
+            "v${TOOL_VERSION[$tool]}" "${latest:+v}${latest:-lookup-failed}"
     done
     exit 0
 fi
@@ -255,14 +272,14 @@ for tool in $TOOLS_ORDER; do
     version=${WANTED[$tool]}
     if [ -z "$version" ] && [ "$LATEST" == True ]; then
         version=$(latest_version "$tool")
+        if [ -z "$version" ]; then
+            echo "ERROR! Could not find the latest version of $tool upstream" >&2
+            status=1
+            continue
+        fi
     fi
     if [ -z "$version" ]; then
         version=${TOOL_VERSION[$tool]}
-    fi
-    if [ -z "$version" ]; then
-        echo "ERROR! Could not resolve the version of $tool" >&2
-        status=1
-        continue
     fi
     update_tool "$tool" "$version" || status=1
 done
